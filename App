@@ -1,0 +1,179 @@
+import nmap
+import scapy.all as scapy
+import requests
+import hashlib
+import socket
+import ssl
+import whois
+import dns.resolver
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlparse
+import json
+import logging
+from datetime import datetime
+
+class SecurityToolkit:
+    def __init__(self):
+        self.nm = nmap.PortScanner()
+        self.logger = self.setup_logging()
+        
+    def setup_logging(self):
+        logging.basicConfig(
+            filename=f'security_scan_{datetime.now().strftime("%Y%m%d_%H%M%S")}.log',
+            level=logging.INFO,
+            format='%(asctime)s - %(levelname)s - %(message)s'
+        )
+        return logging.getLogger(__name__)
+
+    def network_mapper(self, target_network):
+        """Maps all devices in the network"""
+        self.logger.info(f"Starting network mapping for {target_network}")
+        try:
+            arp_request = scapy.ARP(pdst=target_network)
+            broadcast = scapy.Ether(dst="ff:ff:ff:ff:ff:ff")
+            arp_request_broadcast = broadcast/arp_request
+            answered_list = scapy.srp(arp_request_broadcast, timeout=1, verbose=False)[0]
+            
+            devices = []
+            for element in answered_list:
+                device = {
+                    "ip": element[1].psrc,
+                    "mac": element[1].hwsrc,
+                    "vendor": self.get_vendor(element[1].hwsrc)
+                }
+                devices.append(device)
+            return devices
+        except Exception as e:
+            self.logger.error(f"Network mapping error: {str(e)}")
+            return []
+
+    def security_audit(self, target):
+        """Comprehensive security audit"""
+        results = {
+            "ssl_info": self.check_ssl(target),
+            "dns_info": self.dns_enumeration(target),
+            "whois_info": self.whois_lookup(target),
+            "open_ports": self.port_scanner(target),
+            "vulnerabilities": self.vulnerability_check(target)
+        }
+        return results
+
+    def port_scanner(self, target):
+        """Advanced port scanning"""
+        try:
+            self.nm.scan(target, arguments='-sS -sV -O -p 1-1000 --script=vuln')
+            return self.nm[target]
+        except Exception as e:
+            self.logger.error(f"Port scanning error: {str(e)}")
+            return None
+
+    def check_ssl(self, hostname):
+        """SSL/TLS security check"""
+        try:
+            context = ssl.create_default_context()
+            with socket.create_connection((hostname, 443)) as sock:
+                with context.wrap_socket(sock, server_hostname=hostname) as ssock:
+                    cert = ssock.getpeercert()
+                    return {
+                        "issuer": cert['issuer'],
+                        "expiry": cert['notAfter'],
+                        "subject": cert['subject'],
+                        "version": ssock.version()
+                    }
+        except Exception as e:
+            self.logger.error(f"SSL check error: {str(e)}")
+            return None
+
+    def dns_enumeration(self, domain):
+        """DNS enumeration"""
+        try:
+            records = {}
+            record_types = ['A', 'AAAA', 'MX', 'NS', 'TXT', 'SOA']
+            for record in record_types:
+                try:
+                    answers = dns.resolver.resolve(domain, record)
+                    records[record] = [str(answer) for answer in answers]
+                except:
+                    continue
+            return records
+        except Exception as e:
+            self.logger.error(f"DNS enumeration error: {str(e)}")
+            return None
+
+    def vulnerability_check(self, target):
+        """Basic vulnerability assessment"""
+        vulnerabilities = []
+        try:
+            # Check HTTP headers
+            response = requests.get(f"http://{target}")
+            headers = response.headers
+            
+            if 'Server' in headers:
+                vulnerabilities.append({
+                    "type": "Information Disclosure",
+                    "detail": f"Server header reveals: {headers['Server']}"
+                })
+            
+            if 'X-Powered-By' in headers:
+                vulnerabilities.append({
+                    "type": "Information Disclosure",
+                    "detail": f"Technology stack revealed: {headers['X-Powered-By']}"
+                })
+                
+            # Check for common security headers
+            security_headers = {
+                'Strict-Transport-Security': 'Missing HSTS header',
+                'X-Frame-Options': 'Missing clickjacking protection',
+                'X-Content-Type-Options': 'Missing MIME type security',
+                'Content-Security-Policy': 'Missing CSP header'
+            }
+            
+            for header, message in security_headers.items():
+                if header not in headers:
+                    vulnerabilities.append({
+                        "type": "Missing Security Header",
+                        "detail": message
+                    })
+                    
+            return vulnerabilities
+        except Exception as e:
+            self.logger.error(f"Vulnerability check error: {str(e)}")
+            return None
+
+    def whois_lookup(self, domain):
+        """WHOIS information gathering"""
+        try:
+            return whois.whois(domain)
+        except Exception as e:
+            self.logger.error(f"WHOIS lookup error: {str(e)}")
+            return None
+
+    def generate_report(self, target, results):
+        """Generate detailed security report"""
+        report = {
+            "target": target,
+            "scan_time": datetime.now().isoformat(),
+            "results": results
+        }
+        
+        with open(f'security_report_{target}_{datetime.now().strftime("%Y%m%d_%H%M%S")}.json', 'w') as f:
+            json.dump(report, f, indent=4, default=str)
+
+def main():
+    toolkit = SecurityToolkit()
+    
+    print("Ethical Hacking Toolkit")
+    print("=======================")
+    
+    target = input("Enter target domain or IP: ")
+    
+    print("\nInitiating security audit...")
+    results = toolkit.security_audit(target)
+    
+    print("\nGenerating security report...")
+    toolkit.generate_report(target, results)
+    
+    print("\nScan complete. Check the generated report file for details.")
+
+if __name__ == "__main__":
+    main()
